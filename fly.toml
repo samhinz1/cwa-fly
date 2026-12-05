@@ -21,17 +21,14 @@
 # deploy it with: flyctl deploy --image ghcr.io/samhinz1/cwa-fly:latest
 # (--image overrides the [build] section below, so no builder is needed).
 #
-# FLY LIMIT (found 2026-12-04): a Fly Machine supports only ONE volume mount.
-# The first deploy failed with "invalid config.mounts, only 1 volume supported"
-# when fly.toml had three mounts. So there is a single 3GB volume mounted at
-# /config, and the library + ingest folders live INSIDE it:
-#   - Calibre library: /config/calibre-library  (set as the DB location in the
-#     first-run setup wizard, instead of the default /calibre-library)
-#   - Ingest folder:   /config/cwa-book-ingest (set in CWA Admin settings,
-#     instead of the default /cwa-book-ingest)
-# Do NOT use the defaults /calibre-library or /cwa-book-ingest on Fly — those
-# paths are on the machine's ephemeral disk and books there are lost on redeploy.
-# Everything under /config persists on the volume.
+# FLY LIMIT (found 2026-12-04): Fly allows only one volume mount, mounted
+# at /config. The library and ingest folders live inside it:
+#   - Calibre library: /config/calibre-library
+#   - Ingest folder:   /config/cwa-book-ingest
+# FIX 2026-12-05: CWA's UI fixes the library at /calibre-library (read-only)
+# and the ingest folder at /cwa-book-ingest, so fly-entrypoint.sh symlinks
+# both to the /config folders before /init starts, so the UI's fixed paths
+# actually live on the volume. Everything under /config persists.
 
 app = "calibre-web-automated"
 primary_region = "iad"
