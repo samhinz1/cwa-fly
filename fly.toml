@@ -1,0 +1,63 @@
+# Calibre-Web Automated on Fly.io
+# App: calibre-web-automated (fallback: cwa-sam, if the name is taken)
+# Org: personal (flyctl orgs list shows only the personal org for
+# samhinz@live.com; samhinz-live-com does not exist for this login)
+# Region: iad | Build: wrapper Dockerfile (see below) | Port 8083
+# WRAPPER 2026-12-04: stock image crash-loops on Fly — s6-overlay /init
+# refuses to run unless PID 1, Fly's init owns PID 1. Dockerfile builds
+# FROM crocodilestick/calibre-web-automated:latest and replaces the
+# entrypoint with fly-entrypoint.sh, which re-execs /init inside a new
+# PID namespace (unshare --pid --fork --mount-proc), where /init is PID 1.
+# CWA needs the full s6 boot (cwa-init, svc-calibre-web-automated,
+# ingest, metadata detector, etc.), so a direct-binary bypass like
+# Jackett's will not work. No Docker on the VM; the image is built on
+# GitHub Actions (see BUILD 2026-12-05 note below) and deployed with
+# `flyctl deploy --image ghcr.io/samhinz1/cwa-fly:latest`.
+# Modelled on the working docker-jackett fly.toml (iad, auto_stop/start, min 0).
+# BUILD 2026-12-05: do NOT use `flyctl deploy --remote-only` — Fly's builders
+# cannot build this image on the $1 trial (Depot builder TLS timeout, legacy
+# builder needs a spare machine at the 3/3 limit). The image is built on
+# GitHub Actions in samhinz1/cwa-fly and pushed to ghcr.io/samhinz1/cwa-fly:latest;
+# deploy it with: flyctl deploy --image ghcr.io/samhinz1/cwa-fly:latest
+# (--image overrides the [build] section below, so no builder is needed).
+#
+# FLY LIMIT (found 2026-12-04): a Fly Machine supports only ONE volume mount.
+# The first deploy failed with "invalid config.mounts, only 1 volume supported"
+# when fly.toml had three mounts. So there is a single 3GB volume mounted at
+# /config, and the library + ingest folders live INSIDE it:
+#   - Calibre library: /config/calibre-library  (set as the DB location in the
+#     first-run setup wizard, instead of the default /calibre-library)
+#   - Ingest folder:   /config/cwa-book-ingest (set in CWA Admin settings,
+#     instead of the default /cwa-book-ingest)
+# Do NOT use the defaults /calibre-library or /cwa-book-ingest on Fly — those
+# paths are on the machine's ephemeral disk and books there are lost on redeploy.
+# Everything under /config persists on the volume.
+
+app = "calibre-web-automated"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  TZ = "Europe/London"
+  PUID = "1000"
+  PGID = "1000"
+  CWA_PORT_OVERRIDE = "8083"
+
+[http_service]
+  internal_port = 8083
+  force_https = true
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+[[mounts]]
+  source = "cwa_config"
+  destination = "/config"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 1024

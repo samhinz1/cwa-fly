@@ -1,0 +1,64 @@
+# Build and push the Calibre-Web Automated wrapper image to GHCR.
+#
+# Why: Fly.io's own builders cannot build this image for the $1 trial
+# account — the Depot builder times out with a TLS handshake failure, and
+# the legacy remote builder needs a spare builder machine while the trial
+# is already at its 3-machine limit. Building here, on GitHub Actions,
+# avoids both problems. Fly then deploys the finished image with:
+#   flyctl deploy --image ghcr.io/samhinz1/cwa-fly:latest
+# (run from the directory containing fly.toml; --image overrides the
+# [build] section, so no Fly builder machine is needed.)
+#
+# The image is the stock CWA image plus a wrapper entrypoint that re-execs
+# s6-overlay's /init inside a new PID namespace, because Fly runs its own
+# init as PID 1 and s6-overlay refuses to run unless it is PID 1.
+
+name: Build and push wrapper image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/samhinz1/cwa-fly:latest
+
+      # Fly pulls the image without credentials, so it must be public.
+      # Packages pushed to GHCR default to private; make it public.
+      # Best effort — if this step fails, set it in the GitHub UI instead:
+      # repo page > Packages > cwa-fly > Package settings > Change visibility.
+      - name: Make GHCR package public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -s -X PATCH \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/user/packages/container/cwa-fly \
+            -d '{"visibility":"public"}'
